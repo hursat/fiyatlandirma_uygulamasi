@@ -2,7 +2,7 @@ from django.shortcuts import render, redirect
 from django.db import transaction
 from django.http import HttpResponse
 from .forms import TarifeYuklemeForm, FiyatListesiOlusturmaForm
-from .services import tarifeleri_karsilastir, fiyat_listesi_hazirla
+from .services import tarifeleri_karsilastir, fiyat_listesi_hazirla, fiyat_duzelt
 from .models import HizmetListesi, TarifeKarsilastirma
 from decimal import Decimal
 from openpyxl import Workbook
@@ -24,19 +24,6 @@ GRUP_TANIMLARI = {
     'Uİ': 'UZLAŞMA & İTİRAZ İŞLEMLERİ',
     'ODİ': 'OKUYAN DİĞER İŞLEMLER'
 }
-
-def fiyat_duzelt(deger):
-    """Excel'den gelen veriyi sayıya çevirir."""
-    if pd.isna(deger) or str(deger).strip() in ['-', '']:
-        return 0.0
-    if isinstance(deger, (int, float)):
-        return float(deger)
-    try:
-        s = str(deger).replace('TL', '').replace('tl', '').replace('₺', '').strip()
-        s = s.replace('.', '').replace(',', '.')
-        return float(s)
-    except:
-        return 0.0
 
 def anasayfa(request):
     """Fiyat Oluşturma ve Excel İndirme Sayfası"""
@@ -67,7 +54,12 @@ def anasayfa(request):
 
                 for k, h, f, d, ef in zip(kodlar, hizmetler, fiyatlar, durumlar, eski_fiyatlar):
                     if not k or k == '-' or k == 'nan': continue
-                    item = {'kod': str(k).strip(), 'hizmet': h, 'fiyat': f, 'eski_fiyat': ef}
+                    item = {
+                        'kod': str(k).strip(),
+                        'hizmet': h,
+                        'fiyat': fiyat_duzelt(f),
+                        'eski_fiyat': fiyat_duzelt(ef)
+                    }                    
                     if d == 'Eşleşemeyen': eslesmeyen_rows.append(item)
                     else: eslesen_rows.append(item)
 
@@ -150,11 +142,8 @@ def anasayfa(request):
                         son_grup = grup_kodu
 
                     fiyat_val = row_data['fiyat']
-                    try:
-                        if float(str(fiyat_val).replace(',', '')) == 0:
-                            fiyat_val = ""
-                    except:
-                        pass
+                    if fiyat_val == 0:
+                        fiyat_val = ""
 
                     ws.append([row_data['kod'], row_data['hizmet'], fiyat_val])
                     current_row = ws.max_row
@@ -165,6 +154,8 @@ def anasayfa(request):
                              cell.alignment = Alignment(wrap_text=True, vertical='center')
                          elif col == 3: 
                              cell.alignment = Alignment(horizontal='right', vertical='center')
+                             if isinstance(fiyat_val, (int, float)):
+                                cell.number_format = '#,##0.00'
                          else:
                              cell.alignment = Alignment(vertical='center')
 
@@ -241,11 +232,9 @@ def anasayfa(request):
                     # Veriler
                     for row_data in eslesmeyen_rows:
                         eski_fiyat_val = row_data['eski_fiyat']
-                        try:
-                            if float(str(eski_fiyat_val).replace(',', '')) == 0:
-                                eski_fiyat_val = ""
-                        except:
-                            pass
+
+                        if eski_fiyat_val == 0:
+                            eski_fiyat_val = ""
 
                         ws2.append([row_data['kod'], row_data['hizmet'], eski_fiyat_val])
                         current_row = ws2.max_row
@@ -256,6 +245,8 @@ def anasayfa(request):
                                  cell.alignment = Alignment(wrap_text=True, vertical='center')
                              elif col == 3:
                                  cell.alignment = Alignment(horizontal='right', vertical='center')
+                                 if isinstance(eski_fiyat_val, (int, float)):
+                                    cell.number_format = '#,##0.00'
                              else:
                                  cell.alignment = Alignment(vertical='center')
 

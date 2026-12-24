@@ -18,22 +18,58 @@ def grup_kodu_al(kod):
     return kod
 
 def fiyat_temizle(deger):
-    if pd.isna(deger) or str(deger).strip() in ['-', '']:
+    """
+    Excel veya HTML formundan gelen veriyi float sayıya çevirir.
+    Boş veya '-' ise None döndürür.
+    """
+    if deger is None or pd.isna(deger):
         return None
-    if isinstance(deger, (int, float)):
+    if isinstance(deger, (int, float, Decimal)):
         return float(deger)
+
+    s = str(deger).replace('TL', '').replace('tl', '').replace('₺', '').replace(' ', '').strip()
+    if s in ['-', '', 'None', 'nan', 'NaN']:
+        return None
+
     try:
-        s = str(deger).replace('TL', '').replace('tl', '').replace('₺', '').strip()
-        s = s.replace('.', '').replace(',', '.')
+        # 1. Hem nokta hem virgül varsa: En sağdaki işaret ondalık ayraçtır
+        if '.' in s and ',' in s:
+            if s.rfind(',') > s.rfind('.'):
+                # TR Formatı (Örn: 3.765,00)
+                s = s.replace('.', '').replace(',', '.')
+            else:
+                # US Formatı (Örn: 3,765.00)
+                s = s.replace(',', '')
+        # 2. Sadece virgül varsa
+        elif ',' in s:
+            if s.count(',') > 1:
+                s = s.replace(',', '')
+            else:
+                # TR ondalık formatı (Örn: 3765,00)
+                s = s.replace(',', '.')
+        # 3. Sadece nokta varsa
+        elif '.' in s:
+            if s.count('.') > 1:
+                s = s.replace('.', '')
+            else:
+                parts = s.split('.')
+                # Noktadan sonra tam 3 basamak varsa TR binlik yazımıdır (Örn: "3.765" -> 3765)
+                if len(parts[1]) == 3 and parts[0].lstrip('-').isdigit() and parts[0].lstrip('-') != '0':
+                    s = s.replace('.', '')
         return float(s)
-    except:
+    except Exception:
         return 0.0
+
+def fiyat_duzelt(deger):
+    """Boş/geçersiz değerlerde None yerine 0.0 döndüren yardımcı fonksiyon."""
+    sonuc = fiyat_temizle(deger)
+    return sonuc if sonuc is not None else 0.0
 
 def tarifeleri_karsilastir(eski_dosya_yolu, yeni_dosya_yolu):
     try:
         # Excel okuma
-        df_eski = pd.read_excel(eski_dosya_yolu, dtype=str)
-        df_yeni = pd.read_excel(yeni_dosya_yolu, dtype=str)
+        df_eski = pd.read_excel(eski_dosya_yolu)
+        df_yeni = pd.read_excel(yeni_dosya_yolu)
 
         df_eski.columns = df_eski.columns.str.strip()
         df_yeni.columns = df_yeni.columns.str.strip()
@@ -53,6 +89,8 @@ def tarifeleri_karsilastir(eski_dosya_yolu, yeni_dosya_yolu):
         tum_eski_kayitlar = [] # Listeden çıkarılanlar için düz liste
 
         for _, row in df_eski.iterrows():
+            if pd.isna(row[kod_col]) or pd.isna(row[ad_col]):
+                continue
             kod = str(row[kod_col]).strip()
             # FİLTRE: İçinde '-' olmayan (Başlık satırları) satırları ALMA
             if '-' not in kod:
@@ -79,6 +117,8 @@ def tarifeleri_karsilastir(eski_dosya_yolu, yeni_dosya_yolu):
 
         # 2. YENİ LİSTEYİ TARA VE EŞLEŞTİR
         for _, row in df_yeni.iterrows():
+            if pd.isna(row[kod_col]) or pd.isna(row[ad_col]):
+                continue
             yeni_kod = str(row[kod_col]).strip()
             
             # FİLTRE: Yeni listedeki başlık satırlarını da (Örn: İHR) atla
@@ -187,19 +227,6 @@ def tarifeleri_karsilastir(eski_dosya_yolu, yeni_dosya_yolu):
     except Exception as e:
         return None, f"Dosya işlenirken hata: {str(e)}"
     
-def fiyat_duzelt(deger):
-    """Excel verisini float'a çevirir"""
-    if pd.isna(deger) or str(deger).strip() in ['-', '']:
-        return 0.0
-    if isinstance(deger, (int, float)):
-        return float(deger)
-    try:
-        s = str(deger).replace('TL', '').replace('tl', '').replace('₺', '').strip()
-        s = s.replace('.', '').replace(',', '.')
-        return float(s)
-    except:
-        return 0.0
-    
 def yuvarla_bes_yukari(fiyat):
     """
     Fiyatı en yakın üst 5'in katına yuvarlar.
@@ -238,7 +265,7 @@ def fiyat_listesi_hazirla(hedef_yil, excel_path=None):
     if excel_path:
         excel_yuklendi = True
         try:
-            df = pd.read_excel(excel_path, dtype=str)
+            df = pd.read_excel(excel_path)
             df.columns = df.columns.str.strip()
             
             # Sütunları belirle
@@ -248,6 +275,8 @@ def fiyat_listesi_hazirla(hedef_yil, excel_path=None):
 
             if col_kod in df.columns and col_fiyat in df.columns:
                 for index, row in df.iterrows():
+                    if pd.isna(row.get(col_kod)) or pd.isna(row.get(col_ad)):
+                        continue
                     kod = str(row.get(col_kod, '')).strip()
                     # Başlık satırlarını atla (Tire içermeyenler)
                     if '-' not in kod: 
