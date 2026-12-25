@@ -1,3 +1,18 @@
-1- Uygulama ismi ve renk paleti değiştirilecek.
+1- Claude'un çıkardığı hesaplama sorunları incelenecek;
 
-2- Kullanıcı kayıt/giriş sistemi eklenecek.
+    - Noktalı fiyat yanlış okunuyor. Teklif ekranında fiyatı elle 3.750 veya 3.750,00 yazarsan 5,00 TL oluyor, 12.500,00 ise 15,00 TL. 3750 doğru çalışıyor.
+
+    - 200 ve üzeri satırda Excel indirilemez. Django'nun 1000 alan sınırı aşılıyor.
+
+    - Zam sessizce uygulanmıyor. Hizmetin önceki yıl asgari tutarı yoksa müşterinin eski fiyatı neredeyse aynen kalıyor. (ODİ-11)
+      Denememde yeni asgari 5.000 iken teklif 3.000 çıktı.
+
+    - Kaldırılan hizmetler kalıyor. Aynı yılın tarifesini düzeltip yeniden kaydedersen, listeden çıkardığın kalemler tekliflerde görünmeye devam eder.
+
+    - Sütunlar yanlış seçilebiliyor. "Hizmet Kodu / Hizmet Adı" başlıklarında ad yerine kod okunuyor. İki yılın ücreti yan yanaysa ilk sütun alınıyor.
+
+    - Aynı kod iki kez geçerse eşleşmeyenler listesinde yalnızca sonuncusu görünüyor.
+
+2- Uygulama ismi ve renk paleti değiştirilecek.
+
+3- Kullanıcı kayıt/giriş sistemi eklenecek.
