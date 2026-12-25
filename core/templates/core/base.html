@@ -39,7 +39,7 @@
                     </li>
                 </ul>
                 <hr>
-                <div class="small text-white-50">v0.1</div>
+                <div class="small text-white-50">v0.2</div>
             </div>
         </div>
 
@@ -50,6 +50,119 @@
     </div>
 </div>
 
+<!-- Yeni Kategori Ekleme Penceresi -->
+<div class="modal fade" id="kategoriEkleModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Yeni Müşteri Kategorisi Ekle</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <div class="modal-body">
+                <div id="kategoriModalHata" class="alert alert-danger d-none py-2 small"></div>
+                <label class="form-label fw-bold">Kategori / Sektör Adı</label>
+                <input type="text" id="yeniKategoriAdiInput" class="form-control" placeholder="Örn: Tekstil, Otomotiv, Kimya...">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">İptal</button>
+                <button type="button" id="btnKategoriKaydetModal" class="btn btn-primary">Kaydet</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const katSelect = document.getElementById('id_kategori');
+        const btnSil = document.getElementById('btnKategoriSil');
+        const btnKaydetModal = document.getElementById('btnKategoriKaydetModal');
+        const yeniKatInput = document.getElementById('yeniKategoriAdiInput');
+        const modalHata = document.getElementById('kategoriModalHata');
+        const modalEl = document.getElementById('kategoriEkleModal');
+
+        if (!katSelect) return;
+
+        function silButonDurumuGuncelle() {
+            if (!btnSil) return;
+            const seciliMetin = katSelect.options[katSelect.selectedIndex]?.text.trim().toLowerCase();
+            btnSil.disabled = (!seciliMetin || seciliMetin === 'genel');
+        }
+
+        katSelect.addEventListener('change', silButonDurumuGuncelle);
+        silButonDurumuGuncelle();
+
+        if (modalEl) {
+            modalEl.addEventListener('shown.bs.modal', function() {
+                modalHata.classList.add('d-none');
+                yeniKatInput.value = '';
+                yeniKatInput.focus();
+            });
+        }
+
+        if (btnKaydetModal) {
+            btnKaydetModal.addEventListener('click', function() {
+                const ad = yeniKatInput.value.trim();
+                const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+                const formData = new FormData();
+                formData.append('kategori_adi', ad);
+
+                fetch("{% url 'kategori_ekle' %}", {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': csrf},
+                    body: formData
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.ok) {
+                        modalHata.textContent = data.hata || 'Hata oluştu.';
+                        modalHata.classList.remove('d-none');
+                        return;
+                    }
+                    const opt = new Option(data.ad, data.id, true, true);
+                    katSelect.add(opt);
+                    silButonDurumuGuncelle();
+                    bootstrap.Modal.getInstance(modalEl).hide();
+                });
+            });
+        }
+
+        if (btnSil) {
+            btnSil.addEventListener('click', function() {
+                const seciliOpt = katSelect.options[katSelect.selectedIndex];
+                if (!seciliOpt || seciliOpt.text.trim().toLowerCase() === 'genel') return;
+
+                if (!confirm(`'${seciliOpt.text}' kategorisini ve bu kategoriye ait kayıtlı tarifeleri silmek istediğinize emin misiniz?`)) {
+                    return;
+                }
+
+                const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+                const formData = new FormData();
+                formData.append('kategori_id', seciliOpt.value);
+
+                fetch("{% url 'kategori_sil' %}", {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': csrf},
+                    body: formData
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.ok) {
+                        alert(data.hata || 'Silinemedi.');
+                        return;
+                    }
+                    seciliOpt.remove();
+                    for (let i = 0; i < katSelect.options.length; i++) {
+                        if (katSelect.options[i].text.trim().toLowerCase() === 'genel') {
+                            katSelect.selectedIndex = i;
+                            break;
+                        }
+                    }
+                    silButonDurumuGuncelle();
+                });
+            });
+        }
+    });
+</script>
 </body>
 </html>

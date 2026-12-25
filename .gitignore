@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 .DS_Store
 exceller/
+db_main_yedek.sqlite3
