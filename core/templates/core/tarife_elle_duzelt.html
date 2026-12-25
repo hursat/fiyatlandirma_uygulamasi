@@ -13,7 +13,7 @@
             {% endif %}
         </div>
         <div class="d-flex gap-2">
-            <a href="{% url 'tarife_karsilastirma' %}" class="btn btn-outline-secondary fw-semibold">
+            <a href="{% url 'tarife_elle_duzelt' %}?iptal=1" class="btn btn-outline-secondary fw-semibold">
                 <i class="bi bi-arrow-left me-1"></i> Vazgeç ve Geri Dön
             </a>
             <button type="submit" form="elleDuzeltForm" class="btn btn-primary fw-bold px-4">
@@ -120,7 +120,7 @@
         </div>
 
         <div class="d-flex justify-content-end gap-2 mb-4">
-            <a href="{% url 'tarife_karsilastirma' %}" class="btn btn-outline-secondary fw-semibold">
+            <a href="{% url 'tarife_elle_duzelt' %}?iptal=1" class="btn btn-outline-secondary fw-semibold">
                 Vazgeç ve Geri Dön
             </a>
             <button type="submit" class="btn btn-primary fw-bold px-4">

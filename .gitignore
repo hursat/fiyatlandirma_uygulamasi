@@ -1,8 +1,21 @@
+# Ortam değişkenleri ve gizli anahtarlar
+.env
+
+# Sanal ortam
 venv/
-db.sqlite3
+
+# Veritabanı ve tüm yedekleri
+*.sqlite3*
+
+# Yüklenen dosyalar, test Excel'leri ve canlı sunucu statik çıktıları
 media/
+exceller/
+staticfiles/
+
+# Python önbellek dosyaları
 __pycache__/
 *.pyc
+
+# İşletim sistemi ve editör kalıntıları
 .DS_Store
-exceller/
-db_main_yedek.sqlite3
+Thumbs.db

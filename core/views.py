@@ -1,6 +1,10 @@
+import io
+import os
+from datetime import datetime
 from django.shortcuts import render, redirect
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
+from django.conf import settings
 from django.views.decorators.http import require_POST
 from .forms import TarifeYuklemeForm, FiyatListesiOlusturmaForm
 from .services import (
@@ -14,8 +18,10 @@ from .models import MusteriKategorisi, HizmetListesi, TarifeKarsilastirma
 from decimal import Decimal
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from datetime import datetime
-import io
+from openpyxl.drawing.image import Image as XLImage
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor, TwoCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.utils.units import pixels_to_EMU
 
 # GRUP TANIMLARI
 GRUP_TANIMLARI = {
@@ -125,6 +131,14 @@ def anasayfa(request):
             ws.append([])
             ws.merge_cells('A1:C1')
             ws.row_dimensions[1].height = 90
+            banner_yolu = os.path.join(settings.BASE_DIR, 'resimler', 'fiyat_listesi_banner.jpg')
+            if os.path.exists(banner_yolu):
+                banner_img = XLImage(banner_yolu)
+                # A1'in sol üst köşesinden (col=0, row=0) C1'in sağ alt köşesine (col=3, row=1) tam kapla
+                banner_baslangic = AnchorMarker(col=0, colOff=0, row=0, rowOff=0)
+                banner_bitis = AnchorMarker(col=3, colOff=0, row=1, rowOff=0)
+                banner_img.anchor = TwoCellAnchor(editAs='twoCell', _from=banner_baslangic, to=banner_bitis)
+                ws.add_image(banner_img)
 
             ws.append([])
             ws.merge_cells('A2:C2')
@@ -226,7 +240,7 @@ def anasayfa(request):
             ws.append(['', adres_bilgisi, ''])
             contact_row = ws.max_row
             ws.merge_cells(start_row=contact_row, start_column=2, end_row=contact_row, end_column=3)
-            ws.row_dimensions[contact_row].height = 40
+            ws.row_dimensions[contact_row].height = 42
 
             ws.cell(row=contact_row, column=1).border = no_border
             contact_cell = ws.cell(row=contact_row, column=2)
@@ -234,6 +248,20 @@ def anasayfa(request):
             contact_cell.font = Font(bold=True, size=9)
             ws.cell(row=contact_row, column=2).border = no_border
             ws.cell(row=contact_row, column=3).border = no_border
+
+            logo_yolu = os.path.join(settings.BASE_DIR, 'resimler', 'fiyat_listesi_logo.jpg')
+            if os.path.exists(logo_yolu):
+                logo_img = XLImage(logo_yolu)
+                # 156x102 oranını koruyarak A sütunundaki hücrenin ortasına yerleştir (68x44 px)
+                logo_marker = AnchorMarker(
+                    col=0,
+                    colOff=pixels_to_EMU(3),
+                    row=contact_row - 1,
+                    rowOff=pixels_to_EMU(6)
+                )
+                logo_boyut = XDRPositiveSize2D(cx=pixels_to_EMU(68), cy=pixels_to_EMU(44))
+                logo_img.anchor = OneCellAnchor(_from=logo_marker, ext=logo_boyut)
+                ws.add_image(logo_img)
 
             # --- SAYFA 2: EŞLEŞEMEYEN HİZMETLER ---
             if eslesmeyen_rows:
@@ -377,13 +405,9 @@ def tarife_karsilastirma(request):
                         request.session['eski_kayitlar'] = eski_kayitlar
                         request.session['analiz_yili'] = tarife_obj.yil
                         request.session['analiz_kategori_id'] = tarife_obj.kategori.id
+                        request.session['elle_duzelt_koru'] = True
+                        return redirect('tarife_karsilastirma')
 
-                        analiz_bilgi = {
-                            'kategori': tarife_obj.kategori.ad,
-                            'yil': tarife_obj.yil,
-                            'eski_yil': tarife_obj.yil - 1
-                        }
-                        veriler = _karsilastirma_gosterim_hazirla(ham_veriler)
                 except Exception as e:
                     hata = f"Analiz hatası: {str(e)}"
 
@@ -463,24 +487,29 @@ def tarife_karsilastirma(request):
                     hata = f"Veritabanına kaydederken hata oluştu: {str(e)}"
 
     else:
-        # GET İsteği: Elle Düzelt sayfasından dönüldüğünde güncel tabloyu göster
-        ham_veriler = request.session.get('gecici_veriler')
-        if ham_veriler:
-            veriler = _karsilastirma_gosterim_hazirla(ham_veriler)
-            analiz_yili = request.session.get('analiz_yili', su_anki_yil)
-            kategori_id = request.session.get('analiz_kategori_id')
-            kat_obj = MusteriKategorisi.objects.filter(id=kategori_id).first() if kategori_id else None
+        # Yalnızca yeni analiz sonrasında veya Elle Düzelt ekranından dönüldüğünde tabloyu göster
+        if request.session.pop('elle_duzelt_koru', False):
+            ham_veriler = request.session.get('gecici_veriler')
+            if ham_veriler:
+                veriler = _karsilastirma_gosterim_hazirla(ham_veriler)
+                analiz_yili = request.session.get('analiz_yili', su_anki_yil)
+                kategori_id = request.session.get('analiz_kategori_id')
+                kat_obj = MusteriKategorisi.objects.filter(id=kategori_id).first() if kategori_id else None
 
-            analiz_bilgi = {
-                'kategori': kat_obj.ad if kat_obj else 'Genel',
-                'yil': analiz_yili,
-                'eski_yil': analiz_yili - 1
-            }
-            if kat_obj:
-                form = TarifeYuklemeForm(initial={'kategori': kat_obj, 'yil': analiz_yili})
+                analiz_bilgi = {
+                    'kategori': kat_obj.ad if kat_obj else 'Genel',
+                    'yil': analiz_yili,
+                    'eski_yil': analiz_yili - 1
+                }
+                if kat_obj:
+                    form = TarifeYuklemeForm(initial={'kategori': kat_obj, 'yil': analiz_yili})
 
-            if request.session.pop('manuel_guncellendi', False):
-                mesaj = "Eşleştirmeler güncellendi ve fiyat farkları yeniden hesaplandı. Kontrol ettikten sonra 'Veritabanına Kaydet' butonuna basabilirsiniz."
+                if request.session.pop('manuel_guncellendi', False):
+                    mesaj = "Eşleştirmeler güncellendi ve fiyat farkları yeniden hesaplandı. Kontrol ettikten sonra 'Veritabanına Kaydet' butonuna basabilirsiniz."
+        else:
+            # Sayfa yenilendiğinde (F5) veya menüden girildiğinde geçici oturum verilerini sıfırla
+            for key in ['gecici_veriler', 'yeni_kayitlar', 'eski_kayitlar', 'analiz_yili', 'analiz_kategori_id', 'manuel_guncellendi']:
+                request.session.pop(key, None)
 
     return render(request, 'core/tarife_karsilastirma.html', {
         'form': form,
@@ -499,6 +528,10 @@ def tarife_elle_duzelt(request):
     if not yeni_kayitlar or eski_kayitlar is None:
         return redirect('tarife_karsilastirma')
 
+    if request.GET.get('iptal') == '1':
+        request.session['elle_duzelt_koru'] = True
+        return redirect('tarife_karsilastirma')
+
     if request.method == 'POST':
         for y_item in yeni_kayitlar:
             secilen_id = request.POST.get(f"eslesme_{y_item['yeni_id']}", '-')
@@ -508,6 +541,7 @@ def tarife_elle_duzelt(request):
         request.session['yeni_kayitlar'] = yeni_kayitlar
         request.session['gecici_veriler'] = ham_veriler
         request.session['manuel_guncellendi'] = True
+        request.session['elle_duzelt_koru'] = True
         request.session.modified = True
         return redirect('tarife_karsilastirma')
 
