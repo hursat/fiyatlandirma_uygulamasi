@@ -1,9 +1,15 @@
-from django.shortcuts import render
+from django.shortcuts import render, redirect
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.http import require_POST
 from .forms import TarifeYuklemeForm, FiyatListesiOlusturmaForm
-from .services import tarifeleri_karsilastir, fiyat_listesi_hazirla, fiyat_duzelt
+from .services import (
+    tarifeleri_karsilastir,
+    fiyat_listesi_hazirla,
+    fiyat_duzelt,
+    grup_kodu_al,
+    karsilastirma_tablosu_uret
+)
 from .models import MusteriKategorisi, HizmetListesi, TarifeKarsilastirma
 from decimal import Decimal
 from openpyxl import Workbook
@@ -325,9 +331,32 @@ def anasayfa(request):
     })
 
 
+def _karsilastirma_gosterim_hazirla(ham_veriler):
+    """Ham karşılaştırma satırlarının arasına sarı grup başlıklarını ekler."""
+    gosterim_listesi = []
+    son_grup = None
+    for satir in ham_veriler:
+        satir_kopya = dict(satir)
+        yeni_kod = str(satir_kopya['Yeni_Kod']).strip()
+        if yeni_kod == '-' or satir_kopya['Durum'] == 'Listeden Çıkarıldı':
+            grup_kodu = 'ÇIKARILAN'
+            aciklama = 'LİSTEDEN ÇIKARILAN HİZMETLER'
+        else:
+            grup_kodu = grup_kodu_al(yeni_kod)
+            aciklama = GRUP_TANIMLARI.get(grup_kodu, f'{grup_kodu} İşlemleri')
+
+        if grup_kodu != son_grup:
+            gosterim_listesi.append({'is_header': True, 'kod': grup_kodu, 'aciklama': aciklama})
+            son_grup = grup_kodu
+        satir_kopya['is_header'] = False
+        gosterim_listesi.append(satir_kopya)
+    return gosterim_listesi
+
+
 def tarife_karsilastirma(request):
     veriler = None
     hata = None
+    mesaj = None
     analiz_bilgi = None
     form = TarifeYuklemeForm()
     su_anki_yil = datetime.now().year
@@ -338,12 +367,14 @@ def tarife_karsilastirma(request):
             if form.is_valid():
                 try:
                     tarife_obj = form.save()
-                    ham_veriler, hata = tarifeleri_karsilastir(
+                    ham_veriler, yeni_kayitlar, eski_kayitlar, hata = tarifeleri_karsilastir(
                         tarife_obj.eski_yil_dosyasi.path,
                         tarife_obj.yeni_yil_dosyasi.path
                     )
                     if ham_veriler:
                         request.session['gecici_veriler'] = ham_veriler
+                        request.session['yeni_kayitlar'] = yeni_kayitlar
+                        request.session['eski_kayitlar'] = eski_kayitlar
                         request.session['analiz_yili'] = tarife_obj.yil
                         request.session['analiz_kategori_id'] = tarife_obj.kategori.id
 
@@ -352,25 +383,7 @@ def tarife_karsilastirma(request):
                             'yil': tarife_obj.yil,
                             'eski_yil': tarife_obj.yil - 1
                         }
-
-                        gosterim_listesi = []
-                        son_grup = None
-                        for satir in ham_veriler:
-                            yeni_kod = str(satir['Yeni_Kod']).strip()
-                            if yeni_kod == '-' or satir['Durum'] == 'Listeden Çıkarıldı':
-                                grup_kodu = 'ÇIKARILAN'
-                                aciklama = 'LİSTEDEN ÇIKARILAN HİZMETLER'
-                            else:
-                                prefix = yeni_kod.split('-')[0] if '-' in yeni_kod else yeni_kod
-                                grup_kodu = 'ÖZ' if prefix in ['ÖZ', 'SB'] else prefix
-                                aciklama = GRUP_TANIMLARI.get(grup_kodu, f'{grup_kodu} İşlemleri')
-
-                            if grup_kodu != son_grup:
-                                gosterim_listesi.append({'is_header': True, 'kod': grup_kodu, 'aciklama': aciklama})
-                                son_grup = grup_kodu
-                            satir['is_header'] = False
-                            gosterim_listesi.append(satir)
-                        veriler = gosterim_listesi
+                        veriler = _karsilastirma_gosterim_hazirla(ham_veriler)
                 except Exception as e:
                     hata = f"Analiz hatası: {str(e)}"
 
@@ -402,7 +415,6 @@ def tarife_karsilastirma(request):
                                     }
                                 )
 
-                            # Listeden çıkarılan kalemleri yeni yıla '-' koduyla kaydetmiyoruz
                             if satir['Yeni_Kod'] == '-' or satir['Durum'] == 'Listeden Çıkarıldı':
                                 if eski_obj:
                                     TarifeKarsilastirma.objects.update_or_create(
@@ -440,7 +452,7 @@ def tarife_karsilastirma(request):
                                 }
                             )
 
-                    for key in ['gecici_veriler', 'analiz_yili', 'analiz_kategori_id']:
+                    for key in ['gecici_veriler', 'yeni_kayitlar', 'eski_kayitlar', 'analiz_yili', 'analiz_kategori_id']:
                         request.session.pop(key, None)
 
                     return render(request, 'core/tarife_karsilastirma.html', {
@@ -450,9 +462,96 @@ def tarife_karsilastirma(request):
                 except Exception as e:
                     hata = f"Veritabanına kaydederken hata oluştu: {str(e)}"
 
+    else:
+        # GET İsteği: Elle Düzelt sayfasından dönüldüğünde güncel tabloyu göster
+        ham_veriler = request.session.get('gecici_veriler')
+        if ham_veriler:
+            veriler = _karsilastirma_gosterim_hazirla(ham_veriler)
+            analiz_yili = request.session.get('analiz_yili', su_anki_yil)
+            kategori_id = request.session.get('analiz_kategori_id')
+            kat_obj = MusteriKategorisi.objects.filter(id=kategori_id).first() if kategori_id else None
+
+            analiz_bilgi = {
+                'kategori': kat_obj.ad if kat_obj else 'Genel',
+                'yil': analiz_yili,
+                'eski_yil': analiz_yili - 1
+            }
+            if kat_obj:
+                form = TarifeYuklemeForm(initial={'kategori': kat_obj, 'yil': analiz_yili})
+
+            if request.session.pop('manuel_guncellendi', False):
+                mesaj = "Eşleştirmeler güncellendi ve fiyat farkları yeniden hesaplandı. Kontrol ettikten sonra 'Veritabanına Kaydet' butonuna basabilirsiniz."
+
     return render(request, 'core/tarife_karsilastirma.html', {
         'form': form,
         'veriler': veriler,
         'hata': hata,
+        'mesaj': mesaj,
+        'analiz_bilgi': analiz_bilgi
+    })
+
+
+def tarife_elle_duzelt(request):
+    """Analiz edilen yeni ve eski tarife eşleştirmelerinin elle düzenlendiği sayfa."""
+    yeni_kayitlar = request.session.get('yeni_kayitlar')
+    eski_kayitlar = request.session.get('eski_kayitlar')
+
+    if not yeni_kayitlar or eski_kayitlar is None:
+        return redirect('tarife_karsilastirma')
+
+    if request.method == 'POST':
+        for y_item in yeni_kayitlar:
+            secilen_id = request.POST.get(f"eslesme_{y_item['yeni_id']}", '-')
+            y_item['eslesen_eski_id'] = secilen_id if secilen_id != '-' else None
+
+        ham_veriler = karsilastirma_tablosu_uret(yeni_kayitlar, eski_kayitlar)
+        request.session['yeni_kayitlar'] = yeni_kayitlar
+        request.session['gecici_veriler'] = ham_veriler
+        request.session['manuel_guncellendi'] = True
+        request.session.modified = True
+        return redirect('tarife_karsilastirma')
+
+    # GET: Eski hizmetleri kendi gruplarına göre hazırla
+    eski_map = {str(item['eski_id']): item for item in eski_kayitlar}
+    eski_gruplar_map = {}
+    for item in eski_kayitlar:
+        eski_gruplar_map.setdefault(item['grup'], []).append(item)
+
+    satirlar = []
+    son_grup = None
+
+    for y_item in yeni_kayitlar:
+        grup_kodu = y_item['grup']
+        if grup_kodu != son_grup:
+            aciklama = GRUP_TANIMLARI.get(grup_kodu, f'{grup_kodu} İşlemleri')
+            satirlar.append({'is_header': True, 'kod': grup_kodu, 'aciklama': aciklama})
+            son_grup = grup_kodu
+
+        secili_id = str(y_item.get('eslesen_eski_id')) if y_item.get('eslesen_eski_id') is not None else '-'
+        eslesen_obj = eski_map.get(secili_id) if secili_id != '-' else None
+
+        satirlar.append({
+            'is_header': False,
+            'yeni_id': y_item['yeni_id'],
+            'yeni_kod': y_item['kod'],
+            'yeni_ad': y_item['ad'],
+            'secili_eski_id': secili_id,
+            'eski_ad': eslesen_obj['ad'] if eslesen_obj else '',
+            'secenekler': eski_gruplar_map.get(grup_kodu, [])
+        })
+
+    analiz_yili = request.session.get('analiz_yili', datetime.now().year)
+    kategori_id = request.session.get('analiz_kategori_id')
+    kat_obj = MusteriKategorisi.objects.filter(id=kategori_id).first() if kategori_id else None
+
+    analiz_bilgi = {
+        'kategori': kat_obj.ad if kat_obj else 'Genel',
+        'yil': analiz_yili,
+        'eski_yil': analiz_yili - 1
+    }
+
+    return render(request, 'core/tarife_elle_duzelt.html', {
+        'satirlar': satirlar,
+        'eski_kayitlar': eski_kayitlar,
         'analiz_bilgi': analiz_bilgi
     })

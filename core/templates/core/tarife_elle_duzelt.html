@@ -1,0 +1,197 @@
+{% extends 'core/base.html' %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between flex-wrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+        <div>
+            <h1 class="h2 mb-0">Eşleştirmeleri Elle Düzelt</h1>
+            {% if analiz_bilgi %}
+                <small class="text-muted">
+                    Kategori: <strong class="text-dark">{{ analiz_bilgi.kategori }}</strong> |
+                    Karşılaştırma: <strong class="text-dark">{{ analiz_bilgi.eski_yil }} → {{ analiz_bilgi.yil }}</strong>
+                </small>
+            {% endif %}
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'tarife_karsilastirma' %}" class="btn btn-outline-secondary fw-semibold">
+                <i class="bi bi-arrow-left me-1"></i> Vazgeç ve Geri Dön
+            </a>
+            <button type="submit" form="elleDuzeltForm" class="btn btn-primary fw-bold px-4">
+                <i class="bi bi-check2-circle me-1"></i> Değişiklikleri Uygula
+            </button>
+        </div>
+    </div>
+
+    <form method="post" id="elleDuzeltForm">
+        {% csrf_token %}
+        <div class="card shadow-sm border-0 mb-4">
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                <small class="text-muted">
+                    <i class="bi bi-info-circle me-1"></i>
+                    <strong>Eski Kod</strong> sütunundan seçim yaptığınızda karşısındaki eski hizmet adı ve en alttaki çıkarılanlar listesi otomatik güncellenir.
+                </small>
+            </div>
+
+            <div class="table-responsive" style="max-height: 620px;">
+                <table class="table table-sm table-hover table-bordered mb-0 align-middle" style="font-size: 0.85rem;">
+                    <thead class="table-dark sticky-top">
+                        <tr>
+                            <th style="width: 10%">Yeni Kod</th>
+                            <th style="width: 38%">Yeni Hizmet Adı ({{ analiz_bilgi.yil }})</th>
+                            <th style="width: 14%">Eski Kod ({{ analiz_bilgi.eski_yil }})</th>
+                            <th style="width: 38%">Eski Hizmet Adı ({{ analiz_bilgi.eski_yil }})</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for satir in satirlar %}
+                            {% if satir.is_header %}
+                                <tr class="table-secondary border-bottom border-dark">
+                                    <td class="fw-bold fs-6 text-dark bg-warning-subtle text-center border-end border-dark">
+                                        {{ satir.kod }}
+                                    </td>
+                                    <td colspan="3" class="fw-bold fs-6 text-dark bg-warning-subtle ps-3">
+                                        {{ satir.aciklama }}
+                                    </td>
+                                </tr>
+                            {% else %}
+                                <tr class="eslesme-satiri {% if satir.secili_eski_id == '-' %}table-primary{% endif %}" style="--bs-table-bg-opacity: .12;">
+                                    <td class="font-monospace fw-bold text-primary">{{ satir.yeni_kod }}</td>
+                                    <td class="fw-semibold">{{ satir.yeni_ad }}</td>
+                                    <td class="p-1">
+                                        <select name="eslesme_{{ satir.yeni_id }}" class="form-select form-select-sm font-monospace fw-bold eski-kod-select">
+                                            <option value="-" data-ad="">— Eşleşme Yok —</option>
+                                            {% for ops in satir.secenekler %}
+                                                <option value="{{ ops.eski_id }}"
+                                                        data-ad="{{ ops.ad }}"
+                                                        title="{{ ops.kod }} - {{ ops.ad }}"
+                                                        {% if ops.eski_id == satir.secili_eski_id %}selected{% endif %}>
+                                                    {{ ops.kod }}
+                                                </option>
+                                            {% endfor %}
+                                        </select>
+                                    </td>
+                                    <td class="eski-ad-hucre {% if satir.secili_eski_id == '-' %}text-primary fst-italic{% else %}text-muted{% endif %}">
+                                        {% if satir.secili_eski_id == '-' %}
+                                            Yeni Eklendi (Eşleşme Yok)
+                                        {% else %}
+                                            {{ satir.eski_ad }}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endif %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Canlı Eşleşmeyen / Listeden Çıkarılan Eski Hizmetler Özeti -->
+        <div class="card shadow-sm border-0 mb-4">
+            <div class="card-header bg-danger-subtle py-2 d-flex justify-content-between align-items-center">
+                <span class="fw-bold text-danger-emphasis small">
+                    <i class="bi bi-exclamation-circle me-1"></i>
+                    Şu An Eşleşmeyen (Listeden Çıkarılacak) Eski Hizmetler
+                </span>
+                <span id="cikarilanSayac" class="badge bg-danger rounded-pill">0</span>
+            </div>
+            <div class="card-body py-2">
+                <div id="cikarilanYokMesaj" class="text-success small fw-semibold py-1 d-none">
+                    <i class="bi bi-check-circle me-1"></i> Eski listedeki tüm hizmetler en az bir yeni hizmetle eşleşmiş durumda.
+                </div>
+                <div class="table-responsive" style="max-height: 220px;">
+                    <table class="table table-sm table-bordered mb-0 small" id="cikarilanTablo">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 14%">Eski Kod</th>
+                                <th>Eski Hizmet Adı</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for eski in eski_kayitlar %}
+                                <tr class="cikarilan-aday-satir" data-eski-id="{{ eski.eski_id }}">
+                                    <td class="font-monospace fw-bold text-danger">{{ eski.kod }}</td>
+                                    <td class="text-muted">{{ eski.ad }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 mb-4">
+            <a href="{% url 'tarife_karsilastirma' %}" class="btn btn-outline-secondary fw-semibold">
+                Vazgeç ve Geri Dön
+            </a>
+            <button type="submit" class="btn btn-primary fw-bold px-4">
+                <i class="bi bi-check2-circle me-1"></i> Değişiklikleri Uygula
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const selects = document.querySelectorAll('.eski-kod-select');
+        const cikarilanSatirlar = document.querySelectorAll('.cikarilan-aday-satir');
+        const cikarilanSayac = document.getElementById('cikarilanSayac');
+        const cikarilanTablo = document.getElementById('cikarilanTablo');
+        const cikarilanYokMesaj = document.getElementById('cikarilanYokMesaj');
+
+        function cikarilanListesiniGuncelle() {
+            const secilenIdler = new Set();
+            selects.forEach(sel => {
+                if (sel.value !== '-') {
+                    secilenIdler.add(sel.value);
+                }
+            });
+
+            let cikarilanAdet = 0;
+            cikarilanSatirlar.forEach(tr => {
+                const id = tr.getAttribute('data-eski-id');
+                if (secilenIdler.has(id)) {
+                    tr.classList.add('d-none');
+                } else {
+                    tr.classList.remove('d-none');
+                    cikarilanAdet++;
+                }
+            });
+
+            if (cikarilanSayac) cikarilanSayac.textContent = cikarilanAdet;
+
+            if (cikarilanAdet === 0) {
+                if (cikarilanTablo) cikarilanTablo.classList.add('d-none');
+                if (cikarilanYokMesaj) cikarilanYokMesaj.classList.remove('d-none');
+            } else {
+                if (cikarilanTablo) cikarilanTablo.classList.remove('d-none');
+                if (cikarilanYokMesaj) cikarilanYokMesaj.classList.add('d-none');
+            }
+        }
+
+        selects.forEach(sel => {
+            sel.addEventListener('change', function() {
+                const row = this.closest('.eslesme-satiri');
+                const adHucre = row.querySelector('.eski-ad-hucre');
+                const seciliOpt = this.options[this.selectedIndex];
+
+                if (this.value === '-') {
+                    adHucre.textContent = 'Yeni Eklendi (Eşleşme Yok)';
+                    adHucre.classList.remove('text-muted');
+                    adHucre.classList.add('text-primary', 'fst-italic');
+                    row.classList.add('table-primary');
+                } else {
+                    adHucre.textContent = seciliOpt.getAttribute('data-ad') || '';
+                    adHucre.classList.remove('text-primary', 'fst-italic');
+                    adHucre.classList.add('text-muted');
+                    row.classList.remove('table-primary');
+                }
+
+                cikarilanListesiniGuncelle();
+            });
+        });
+
+        // Sayfa ilk yüklendiğinde çıkarılanlar listesini senkronize et
+        cikarilanListesiniGuncelle();
+    });
+</script>
+{% endblock %}
